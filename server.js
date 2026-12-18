@@ -32,7 +32,8 @@ const MAX_DOCS = 5;
 const EXTRACT = path.join(__dirname, "extract.py");
 const RENDER = path.join(__dirname, "render_page.py");
 const DOCS_DIR = path.join(os.tmpdir(), "agent-docs");
-fs.mkdirSync(DOCS_DIR, { recursive: true });
+fs.mkdirSync(DOCS_DIR, { recursive: true, mode: 0o700 });
+try { fs.chmodSync(DOCS_DIR, 0o700); } catch {}
 
 const LANGS = {
   python: { file: "main.py", cmd: "python3 main.py" },
@@ -152,7 +153,8 @@ async function runCode(body) {
   dropRun();
   const id = crypto.randomBytes(6).toString("hex");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `run-${id}-`));
-  fs.writeFileSync(path.join(dir, lang.file), code);
+  fs.chmodSync(dir, 0o777); // writable by the isolated, unprivileged execution UID only for this run
+  fs.writeFileSync(path.join(dir, lang.file), code, { mode: 0o644 });
   let inputName = null;
   if (inputDoc) {
     inputName = inputDoc.name === lang.file ? "input_" + inputDoc.name : inputDoc.name;
@@ -161,11 +163,13 @@ async function runCode(body) {
 
   const started = Date.now();
   // سقف CPU و حجم فایل؛ محیط تمیز بدون هیچ رمزی
-  const shell = `ulimit -t ${timeout + 5} -f 40000 2>/dev/null; exec ${lang.cmd}`;
+  const shell = `ulimit -t ${timeout + 5}; ulimit -v 524288; ulimit -u 32; ulimit -n 64; ulimit -f 40000; exec ${lang.cmd}`;
   const child = spawn("bash", ["-c", shell], {
     cwd: dir,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
+    uid: 10002,
+    gid: 10002,
     env: {
       PATH: process.env.PATH, HOME: dir, TMPDIR: dir, LANG: "C.UTF-8",
       PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", MPLBACKEND: "Agg", MPLCONFIGDIR: dir
