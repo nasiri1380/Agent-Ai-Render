@@ -2,7 +2,6 @@ name: Executor image build and sandbox checks
 
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
