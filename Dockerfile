@@ -2,7 +2,7 @@ FROM node:20-bookworm-slim
 
 # Python + common document-generation libraries.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates git gcc libc6-dev \
+ && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates git gcc libc6-dev libseccomp-dev \
  && rm -rf /var/lib/apt/lists/* \
  && pip3 install --no-cache-dir --break-system-packages \
       openpyxl python-docx python-pptx pandas pillow requests beautifulsoup4 reportlab matplotlib pypdf pypdfium2
@@ -15,13 +15,13 @@ RUN useradd -m -u 10001 runner \
  && chmod 750 /app
 WORKDIR /app
 COPY --chown=runner:runner server.js extract.py render_page.py run-as-sandbox.c ./
-RUN gcc -O2 -Wall -Wextra -o /usr/local/bin/run-as-sandbox /app/run-as-sandbox.c \
+RUN gcc -O2 -Wall -Wextra -o /usr/local/bin/run-as-sandbox /app/run-as-sandbox.c -lseccomp \
  && chown root:root /usr/local/bin/run-as-sandbox \
  && chmod 4755 /usr/local/bin/run-as-sandbox \
  && rm /app/run-as-sandbox.c \
  && chmod 640 /app/server.js /app/extract.py /app/render_page.py
 USER runner
-RUN node -e 'const cp=require("node:child_process"); const r=cp.spawnSync("/usr/local/bin/run-as-sandbox",["id","-u"],{encoding:"utf8"}); if(r.status!==0||r.stdout.trim()!=="10002") throw new Error("sandbox UID test failed: "+r.stderr);'
+RUN node -e 'const cp=require("node:child_process"); const r=cp.spawnSync("/usr/local/bin/run-as-sandbox",["id","-u"],{encoding:"utf8"}); if(r.status!==0||r.stdout.trim()!=="10002") throw new Error("sandbox UID test failed: "+r.stderr); const n=cp.spawnSync("python3",["-c","import socket; socket.socket()"],{encoding:"utf8"}); if(n.status===0) throw new Error("sandbox network syscall unexpectedly allowed");'
 
 ENV NODE_ENV=production
 EXPOSE 10000
