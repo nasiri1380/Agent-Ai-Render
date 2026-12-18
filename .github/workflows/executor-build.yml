@@ -1,0 +1,31 @@
+name: Executor image build and sandbox checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build executor image
+        run: docker build --pull -t trendify-executor:test .
+      - name: Verify unprivileged UID and seccomp network denial
+        run: |
+          docker run --rm --entrypoint node trendify-executor:test -e '
+            const cp = require("node:child_process");
+            const r = cp.spawnSync("/usr/local/bin/run-as-sandbox", [
+              "python3", "-c",
+              "import os,socket; print(os.getuid(), os.geteuid()); socket.socket()"
+            ], {encoding:"utf8"});
+            if (!r.stdout.includes("10002 10002")) throw new Error("UID/EUID check failed: " + r.stdout + r.stderr);
+            if (r.status === 0) throw new Error("seccomp allowed socket creation");
+            if (!r.stderr.includes("Operation not permitted")) throw new Error("unexpected seccomp result: " + r.stderr);
+          '
+      - name: Validate application source syntax
+        run: |
+          docker run --rm --entrypoint node trendify-executor:test --check /app/server.js
+          docker run --rm --entrypoint python3 trendify-executor:test -m py_compile /app/extract.py /app/render_page.py
