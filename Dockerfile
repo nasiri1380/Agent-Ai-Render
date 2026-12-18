@@ -2,7 +2,7 @@ FROM node:20-bookworm-slim
 
 # Python + common document-generation libraries.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates git \
+ && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates git gcc libc6-dev \
  && rm -rf /var/lib/apt/lists/* \
  && pip3 install --no-cache-dir --break-system-packages \
       openpyxl python-docx python-pptx pandas pillow requests beautifulsoup4 reportlab matplotlib pypdf pypdfium2
@@ -14,8 +14,12 @@ RUN useradd -m -u 10001 runner \
  && chown -R runner:runner /app \
  && chmod 750 /app
 WORKDIR /app
-COPY --chown=runner:runner server.js extract.py render_page.py ./
-RUN chmod 640 /app/server.js /app/extract.py /app/render_page.py
+COPY --chown=runner:runner server.js extract.py render_page.py run-as-sandbox.c ./
+RUN gcc -O2 -Wall -Wextra -o /usr/local/bin/run-as-sandbox /app/run-as-sandbox.c \
+ && chown root:root /usr/local/bin/run-as-sandbox \
+ && chmod 4755 /usr/local/bin/run-as-sandbox \
+ && rm /app/run-as-sandbox.c \
+ && chmod 640 /app/server.js /app/extract.py /app/render_page.py
 USER runner
 
 ENV NODE_ENV=production
