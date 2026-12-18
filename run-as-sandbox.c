@@ -9,6 +9,7 @@
 
 static int deny_syscall(scmp_filter_ctx ctx, int syscall_nr) {
     int rc = seccomp_rule_add(ctx, SCMP_ACT_ERRNO(EPERM), syscall_nr, 0);
+    if (rc == -EDOM || rc == -ENOSYS) return 0; // syscall is not present on this architecture/kernel
     if (rc < 0) {
         fprintf(stderr, "run-as-sandbox: cannot install seccomp rule (%d)\n", rc);
         return -1;
