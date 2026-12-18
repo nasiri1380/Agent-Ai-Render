@@ -163,7 +163,7 @@ async function runCode(body) {
 
   const started = Date.now();
   // سقف CPU و حجم فایل؛ محیط تمیز بدون هیچ رمزی
-  const shell = `ulimit -t ${timeout + 5}; ulimit -v 524288; ulimit -u 32; ulimit -n 64; ulimit -f 40000; exec ${lang.cmd}`;
+  const shell = `ulimit -c 0; ulimit -t ${timeout + 5}; ulimit -v 524288; ulimit -u 32; ulimit -n 64; ulimit -f 40000; exec ${lang.cmd}`;
   const child = spawn("/usr/local/bin/run-as-sandbox", ["bash", "-c", shell], {
     cwd: dir,
     detached: true,
