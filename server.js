@@ -164,12 +164,10 @@ async function runCode(body) {
   const started = Date.now();
   // سقف CPU و حجم فایل؛ محیط تمیز بدون هیچ رمزی
   const shell = `ulimit -t ${timeout + 5}; ulimit -v 524288; ulimit -u 32; ulimit -n 64; ulimit -f 40000; exec ${lang.cmd}`;
-  const child = spawn("bash", ["-c", shell], {
+  const child = spawn("/usr/local/bin/run-as-sandbox", ["bash", "-c", shell], {
     cwd: dir,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
-    uid: 10002,
-    gid: 10002,
     env: {
       PATH: process.env.PATH, HOME: dir, TMPDIR: dir, LANG: "C.UTF-8",
       PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", MPLBACKEND: "Agg", MPLCONFIGDIR: dir
