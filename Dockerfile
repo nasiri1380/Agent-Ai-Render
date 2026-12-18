@@ -1,16 +1,21 @@
 FROM node:20-bookworm-slim
 
-# پایتون + کتابخانه‌های پرکاربرد برای ساخت فایل (Excel/Word/PowerPoint/PDF/نمودار)
+# Python + common document-generation libraries.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates git \
  && rm -rf /var/lib/apt/lists/* \
  && pip3 install --no-cache-dir --break-system-packages \
       openpyxl python-docx python-pptx pandas pillow requests beautifulsoup4 reportlab matplotlib pypdf pypdfium2
 
-# اجرا با کاربر عادی (نه root)
-RUN useradd -m -u 10001 runner
+# The API process and untrusted code run under different, unprivileged UIDs.
+RUN useradd -m -u 10001 runner \
+ && useradd -M -u 10002 -s /usr/sbin/nologin sandbox \
+ && mkdir -p /app \
+ && chown -R runner:runner /app \
+ && chmod 750 /app
 WORKDIR /app
-COPY server.js extract.py render_page.py ./
+COPY --chown=runner:runner server.js extract.py render_page.py ./
+RUN chmod 640 /app/server.js /app/extract.py /app/render_page.py
 USER runner
 
 ENV NODE_ENV=production
