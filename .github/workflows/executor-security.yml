@@ -2,7 +2,7 @@ name: Executor security checks # includes planner PDF route tests
 
 on:
   push:
-    branches: [main, "hardening/**"]
+    branches: [main, "hardening/**", "feature/personal-planner-pdf"]
   pull_request:
     branches: [main]
 
