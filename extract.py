@@ -5,9 +5,37 @@
 import sys, os, json, zipfile
 
 MAX_CHARS = 6_000_000
+MAX_ARCHIVE_ENTRIES = 10_000
+MAX_ARCHIVE_UNCOMPRESSED = 100 * 1024 * 1024
+MAX_ARCHIVE_MEMBER = 50 * 1024 * 1024
+MAX_ARCHIVE_RATIO = 200
 TEXT_EXT = {"txt","md","markdown","csv","tsv","json","jsonl","log","js","mjs","cjs","ts","tsx","jsx","py","html","htm",
             "css","scss","xml","yaml","yml","toml","ini","cfg","conf","env","sh","bash","sql","java","c","cpp","h","hpp",
             "cs","go","rs","rb","php","swift","kt","lua","r","srt","vtt","tex","svg","rtf"}
+
+def validate_archive(path):
+    """Reject ZIP bombs and pathological archive metadata before parsing Office/ZIP files."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ARCHIVE_ENTRIES:
+                raise RuntimeError("آرشیو فایل‌های بیش از حد زیادی دارد")
+            total = 0
+            compressed = 0
+            for info in infos:
+                if info.flag_bits & 0x1:
+                    raise RuntimeError("فایل ZIP رمزگذاری‌شده پشتیبانی نمی‌شود")
+                if info.file_size > MAX_ARCHIVE_MEMBER:
+                    raise RuntimeError("یکی از فایل‌های داخل آرشیو بیش از حد بزرگ است")
+                total += info.file_size
+                compressed += info.compress_size
+                if total > MAX_ARCHIVE_UNCOMPRESSED:
+                    raise RuntimeError("حجم بازشده‌ی آرشیو از سقف مجاز بیشتر است")
+            if total > 1024 * 1024 and total / max(compressed, 1) > MAX_ARCHIVE_RATIO:
+                raise RuntimeError("نسبت فشرده‌سازی آرشیو غیرعادی است؛ احتمال ZIP bomb وجود دارد")
+    except zipfile.BadZipFile as exc:
+        raise RuntimeError("فایل آرشیو معتبر نیست") from exc
+
 
 def decode(raw: bytes) -> str:
     # فایل‌های فارسی اکسل اغلب windows-1256 هستند
@@ -59,18 +87,22 @@ def read_docx(path):
 def read_xlsx(path):
     import openpyxl
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    out, size = [], 0
-    for ws in wb.worksheets:
-        out.append(f"--- شیت {ws.title} ---")
-        for row in ws.iter_rows(values_only=True):
-            line = "\t".join("" if v is None else str(v) for v in row)
-            out.append(line)
-            size += len(line) + 1
+    try:
+        out, size = [], 0
+        sheet_count = len(wb.worksheets)
+        for ws in wb.worksheets:
+            out.append(f"--- شیت {ws.title} ---")
+            for row in ws.iter_rows(values_only=True):
+                line = "\t".join("" if v is None else str(v) for v in row)
+                out.append(line)
+                size += len(line) + 1
+                if size > MAX_CHARS:
+                    break
             if size > MAX_CHARS:
                 break
-        if size > MAX_CHARS:
-            break
-    return "\n".join(out), len(wb.worksheets), ""
+        return "\n".join(out), sheet_count, ""
+    finally:
+        wb.close()
 
 def read_pptx(path):
     from pptx import Presentation
@@ -99,6 +131,8 @@ def main():
     src, out, name = sys.argv[1], sys.argv[2], sys.argv[3]
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     try:
+        if ext in ("docx", "xlsx", "xlsm", "pptx", "zip"):
+            validate_archive(src)
         if ext == "pdf":
             text, pages, note = read_pdf(src); kind = "pdf"
         elif ext == "docx":
@@ -122,4 +156,5 @@ def main():
     except Exception as e:
         print(json.dumps({"ok": False, "error": str(e)[:300]}, ensure_ascii=False))
 
-main()
+if __name__ == "__main__":
+    main()
