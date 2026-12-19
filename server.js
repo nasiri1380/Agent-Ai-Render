@@ -215,14 +215,30 @@ async function runCode(body) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on("data", (c) => {
-      size += c.length;
-      if (size > MAX_BODY) { reject(new HttpError(413, "body too large")); req.destroy(); return; }
-      chunks.push(c);
+    let size = 0;
+    let tooLarge = Number(req.headers["content-length"] || 0) > MAX_BODY;
+    const chunks = [];
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        tooLarge = true;
+        chunks.length = 0;
+        return; // Drain the request without buffering or destroying the socket.
+      }
+      if (!tooLarge) chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("end", () => {
+      if (tooLarge) return finish(reject, new HttpError(413, "body too large"));
+      finish(resolve, Buffer.concat(chunks).toString("utf8"));
+    });
+    req.on("aborted", () => finish(reject, new HttpError(400, "request aborted")));
+    req.on("error", (error) => finish(reject, error));
   });
 }
 
@@ -240,16 +256,22 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
 
     if (req.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) {
-      return send(res, 200, { ok: true, node: process.version, python: pyVersion, busy });
+      return send(res, 200, { ok: true });
     }
 
     if (!authed(req)) return send(res, 401, { ok: false, error: "unauthorized" });
 
     if (req.method === "POST" && url.pathname === "/run") {
+      if (!/^application\\/json(?:\\s*;|$)/i.test(req.headers["content-type"] || "")) {
+        return send(res, 415, { ok: false, error: "content-type must be application/json" });
+      }
       if (busy) return send(res, 429, { ok: false, error: "busy: another run is in progress" });
       busy = true;
       try {
         const body = JSON.parse((await readBody(req)) || "{}");
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          return send(res, 400, { ok: false, error: "request body must be a JSON object" });
+        }
         return send(res, 200, await runCode(body));
       } finally {
         busy = false;
@@ -327,6 +349,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.requestTimeout = 30000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 5000;
+server.maxHeadersCount = 50;
 server.listen(PORT, "0.0.0.0", () => console.log(`executor listening on ${PORT}`));
 process.on("uncaughtException", (e) => console.error("uncaught", e));
 process.on("unhandledRejection", (e) => console.error("unhandled", e));
