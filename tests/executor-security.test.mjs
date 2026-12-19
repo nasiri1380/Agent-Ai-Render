@@ -55,6 +55,32 @@ test("public health endpoint exposes only a minimal readiness result", async () 
   assert.deepEqual(await response.json(), { ok: true });
 });
 
+test("planner PDF endpoint rejects missing credentials", async () => {
+  const response = await fetch(baseUrl + "/planner-pdf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "برنامه", events: [] })
+  });
+  assert.equal(response.status, 401);
+});
+
+test("planner PDF endpoint returns a Persian PDF for authenticated requests", async () => {
+  const response = await fetch(baseUrl + "/planner-pdf", {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: "برنامه هفتگی",
+      subtitle: "آزمایش خروجی",
+      events: [{ title: "مطالعه کتاب", start: "۱۴۰۵/۱۰/۰۱، ۱۰:۰۰", end: "۱۱:۰۰", status: "scheduled", notes: "فصل اول" }]
+    })
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") || "", /application\/pdf/);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  assert.ok(bytes.length > 500);
+  assert.equal(bytes.subarray(0, 5).toString("ascii"), "%PDF-");
+});
+
 test("execution endpoint rejects missing credentials", async () => {
   const response = await fetch(baseUrl + "/run", {
     method: "POST",
