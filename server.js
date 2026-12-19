@@ -32,8 +32,9 @@ const MAX_DOCS = 5;
 const EXTRACT = path.join(__dirname, "extract.py");
 const RENDER = path.join(__dirname, "render_page.py");
 const DOCS_DIR = path.join(os.tmpdir(), "agent-docs");
-fs.mkdirSync(DOCS_DIR, { recursive: true, mode: 0o700 });
-try { fs.chmodSync(DOCS_DIR, 0o700); } catch {}
+fs.mkdirSync(DOCS_DIR, { recursive: true, mode: 0o711 });
+// Sandbox parsers can traverse to a known random document ID, but cannot list uploads.
+try { fs.chmodSync(DOCS_DIR, 0o711); } catch {}
 
 const LANGS = {
   python: { file: "main.py", cmd: "python3 main.py" },
@@ -99,13 +100,36 @@ function saveUpload(req, dest, max) {
 
 function runPy(script, args, timeoutMs) {
   return new Promise((resolve) => {
-    const child = spawn("python3", [script, ...args], { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH, LANG: "C.UTF-8", PYTHONIOENCODING: "utf-8" } });
-    let out = "", err = "";
-    child.stdout.on("data", (d) => { out += d.toString("utf8"); });
-    child.stderr.on("data", (d) => { err += d.toString("utf8").slice(0, 2000); });
-    const t = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    child.on("close", () => { clearTimeout(t); resolve({ out, err }); });
-    child.on("error", (e) => { clearTimeout(t); resolve({ out: "", err: String(e) }); });
+    const cpuSeconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+    const limits = `ulimit -c 0; ulimit -t ${cpuSeconds}; ulimit -v 786432; ulimit -u 16; ulimit -n 64; ulimit -f 120000; exec python3 "$@"`;
+    const child = spawn("/usr/local/bin/run-as-sandbox", ["bash", "-c", limits, "--", script, ...args], {
+      cwd: os.tmpdir(),
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        PATH: process.env.PATH, HOME: os.tmpdir(), TMPDIR: os.tmpdir(),
+        LANG: "C.UTF-8", PYTHONIOENCODING: "utf-8"
+      }
+    });
+    let out = "", err = "", timedOut = false;
+    const appendCapped = (current, chunk, max) => current.length >= max
+      ? current
+      : current + chunk.toString("utf8").slice(0, max - current.length);
+    const killGroup = () => { try { process.kill(-child.pid, "SIGKILL"); } catch {} };
+    child.stdout.on("data", (d) => { out = appendCapped(out, d, 12000); });
+    child.stderr.on("data", (d) => { err = appendCapped(err, d, 4000); });
+    const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutMs);
+    child.on("close", () => {
+      clearTimeout(timer);
+      killGroup();
+      if (timedOut) err = appendCapped(err, Buffer.from("\\nparser timeout"), 4000);
+      resolve({ out, err });
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      killGroup();
+      resolve({ out: "", err: String(e).slice(0, 4000) });
+    });
   });
 }
 
@@ -114,7 +138,8 @@ async function addDoc(req, name) {
   while (docs.size >= MAX_DOCS) dropDoc(docs.keys().next().value);
   const id = crypto.randomBytes(6).toString("hex");
   const dir = path.join(DOCS_DIR, id);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o711 });
+  fs.chmodSync(dir, 0o711);
   const file = path.join(dir, name);
   try {
     const size = await saveUpload(req, file, MAX_DOC);
