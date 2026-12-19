@@ -1,0 +1,24 @@
+name: Executor upload security tests
+
+on:
+  push:
+    branches: [main, "hardening/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile extraction module
+        run: python -m py_compile extract.py
+      - name: Run archive security tests
+        run: python -m unittest discover -s tests -v
