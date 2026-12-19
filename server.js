@@ -283,6 +283,43 @@ const server = http.createServer(async (req, res) => {
 
     if (!authed(req)) return send(res, 401, { ok: false, error: "unauthorized" });
 
+    if (req.method === "POST" && url.pathname === "/planner-pdf") {
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
+        return send(res, 415, { ok: false, error: "content-type must be application/json" });
+      }
+      const body = JSON.parse((await readBody(req)) || "{}");
+      if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.events) || body.events.length > 250) {
+        return send(res, 400, { ok: false, error: "invalid planner PDF payload" });
+      }
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "planner-pdf-"));
+      const output = path.join(dir, "personal-planner.pdf");
+      try {
+        const child = spawn("python3", [path.join(__dirname, "planner_pdf.py"), output], {
+          cwd: dir, stdio: ["pipe", "pipe", "pipe"],
+          env: { PATH: process.env.PATH, HOME: dir, LANG: "C.UTF-8", PYTHONIOENCODING: "utf-8" }
+        });
+        let stdout = "", stderr = "";
+        child.stdout.on("data", d => { if (stdout.length < 4000) stdout += d.toString("utf8"); });
+        child.stderr.on("data", d => { if (stderr.length < 4000) stderr += d.toString("utf8"); });
+        const exit = new Promise(resolve => child.on("close", code => resolve(code)));
+        child.stdin.end(JSON.stringify(body));
+        const code = await Promise.race([exit, new Promise(resolve => setTimeout(() => { try { child.kill("SIGKILL"); } catch {} resolve(-1); }, 20000))]);
+        if (code !== 0 || !fs.existsSync(output)) {
+          return send(res, 422, { ok: false, error: (stderr || stdout || "PDF generation failed").slice(0, 500) });
+        }
+        const bytes = fs.readFileSync(output);
+        res.writeHead(200, {
+          "Content-Type": "application/pdf",
+          "Content-Length": bytes.length,
+          "Content-Disposition": 'attachment; filename="personal-planner.pdf"',
+          "Cache-Control": "no-store"
+        });
+        return res.end(bytes);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
     if (req.method === "POST" && url.pathname === "/run") {
       if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
         return send(res, 415, { ok: false, error: "content-type must be application/json" });
