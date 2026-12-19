@@ -284,7 +284,7 @@ const server = http.createServer(async (req, res) => {
     if (!authed(req)) return send(res, 401, { ok: false, error: "unauthorized" });
 
     if (req.method === "POST" && url.pathname === "/run") {
-      if (!/^application\\/json(?:\\s*;|$)/i.test(req.headers["content-type"] || "")) {
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
         return send(res, 415, { ok: false, error: "content-type must be application/json" });
       }
       if (busy) return send(res, 429, { ok: false, error: "busy: another run is in progress" });
