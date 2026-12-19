@@ -12,14 +12,15 @@ RUN useradd -m -u 10001 runner \
  && useradd -M -u 10002 -s /usr/sbin/nologin sandbox \
  && mkdir -p /app \
  && chown -R runner:runner /app \
- && chmod 750 /app
+ && chmod 755 /app
 WORKDIR /app
 COPY --chown=runner:runner server.js extract.py render_page.py run-as-sandbox.c ./
 RUN gcc -O2 -Wall -Wextra -o /usr/local/bin/run-as-sandbox /app/run-as-sandbox.c \
  && chown root:root /usr/local/bin/run-as-sandbox \
  && chmod 4755 /usr/local/bin/run-as-sandbox \
  && rm /app/run-as-sandbox.c \
- && chmod 640 /app/server.js /app/extract.py /app/render_page.py
+ && chmod 640 /app/server.js \\
+ && chmod 644 /app/extract.py /app/render_page.py
 USER runner
 RUN node -e 'const cp=require("node:child_process"); const r=cp.spawnSync("/usr/local/bin/run-as-sandbox",["id","-u"],{encoding:"utf8"}); if(r.status!==0||r.stdout.trim()!=="10002") throw new Error("sandbox UID test failed: "+r.stderr); const n=cp.spawnSync("python3",["-c","import socket; socket.socket()"],{encoding:"utf8"}); if(n.status===0) throw new Error("sandbox network syscall unexpectedly allowed");'
 
