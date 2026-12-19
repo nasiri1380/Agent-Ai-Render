@@ -1,4 +1,4 @@
-name: Executor security checks
+name: Executor security checks # includes planner PDF route tests
 
 on:
   push:
