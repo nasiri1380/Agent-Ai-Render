@@ -87,18 +87,22 @@ def read_docx(path):
 def read_xlsx(path):
     import openpyxl
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    out, size = [], 0
-    for ws in wb.worksheets:
-        out.append(f"--- شیت {ws.title} ---")
-        for row in ws.iter_rows(values_only=True):
-            line = "\t".join("" if v is None else str(v) for v in row)
-            out.append(line)
-            size += len(line) + 1
+    try:
+        out, size = [], 0
+        sheet_count = len(wb.worksheets)
+        for ws in wb.worksheets:
+            out.append(f"--- شیت {ws.title} ---")
+            for row in ws.iter_rows(values_only=True):
+                line = "\t".join("" if v is None else str(v) for v in row)
+                out.append(line)
+                size += len(line) + 1
+                if size > MAX_CHARS:
+                    break
             if size > MAX_CHARS:
                 break
-        if size > MAX_CHARS:
-            break
-    return "\n".join(out), len(wb.worksheets), ""
+        return "\n".join(out), sheet_count, ""
+    finally:
+        wb.close()
 
 def read_pptx(path):
     from pptx import Presentation
