@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 
 // Regression coverage for the authenticated planner PDF route and generator.
+// The CI job installs reportlab into the system python3 used by the HTTP service.
 test("planner PDF generator emits a valid PDF for Persian schedule data", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "planner-pdf-test-"));
   const out = path.join(dir, "planner.pdf");
