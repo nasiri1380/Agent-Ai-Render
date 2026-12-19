@@ -303,7 +303,9 @@ const server = http.createServer(async (req, res) => {
         child.stderr.on("data", d => { if (stderr.length < 4000) stderr += d.toString("utf8"); });
         const exit = new Promise(resolve => child.on("close", code => resolve(code)));
         child.stdin.end(JSON.stringify(body));
-        const code = await Promise.race([exit, new Promise(resolve => setTimeout(() => { try { child.kill("SIGKILL"); } catch {} resolve(-1); }, 20000))]);
+        let timeout;
+        const code = await Promise.race([exit, new Promise(resolve => { timeout = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} resolve(-1); }, 20000); })]);
+        clearTimeout(timeout);
         if (code !== 0 || !fs.existsSync(output)) {
           return send(res, 422, { ok: false, error: (stderr || stdout || "PDF generation failed").slice(0, 500) });
         }
