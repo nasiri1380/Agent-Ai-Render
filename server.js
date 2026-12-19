@@ -7,7 +7,7 @@
 //  همه‌ی مسیرها جز /health و / نیاز به هدر Authorization: Bearer EXEC_TOKEN دارند.
 // ============================================================
 const http = require("http");
-const { spawn, execFileSync } = require("child_process");
+const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -247,9 +247,6 @@ const send = (res, status, obj) => {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) });
   res.end(body);
 };
-
-let pyVersion = "";
-try { pyVersion = execFileSync("python3", ["--version"]).toString().trim(); } catch {}
 
 const server = http.createServer(async (req, res) => {
   try {
