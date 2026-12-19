@@ -139,7 +139,7 @@ async function addDoc(req, name) {
   const id = crypto.randomBytes(6).toString("hex");
   const dir = path.join(DOCS_DIR, id);
   fs.mkdirSync(dir, { recursive: true, mode: 0o711 });
-  fs.chmodSync(dir, 0o711);
+  fs.chmodSync(dir, 0o1733);
   const file = path.join(dir, name);
   try {
     const size = await saveUpload(req, file, MAX_DOC);
