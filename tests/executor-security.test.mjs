@@ -74,9 +74,9 @@ test("planner PDF endpoint returns a Persian PDF for authenticated requests", as
       events: [{ title: "مطالعه کتاب", start: "۱۴۰۵/۱۰/۰۱، ۱۰:۰۰", end: "۱۱:۰۰", status: "scheduled", notes: "فصل اول" }]
     })
   });
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") || "", /application\/pdf/);
   const bytes = Buffer.from(await response.arrayBuffer());
+  assert.equal(response.status, 200, bytes.toString("utf8").slice(0, 1000));
+  assert.match(response.headers.get("content-type") || "", /application\/pdf/);
   assert.ok(bytes.length > 500);
   assert.equal(bytes.subarray(0, 5).toString("ascii"), "%PDF-");
 });
