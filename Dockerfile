@@ -14,7 +14,7 @@ RUN useradd -m -u 10001 runner \
  && chown -R runner:runner /app \
  && chmod 755 /app
 WORKDIR /app
-COPY --chown=runner:runner server.js extract.py render_page.py planner_pdf.py run-as-sandbox.c ./
+COPY --chown=runner:runner server.js run-store.js extract.py render_page.py planner_pdf.py run-as-sandbox.c ./
 COPY --chown=runner:runner tests/sandbox-smoke.js /tmp/sandbox-smoke.js
 RUN gcc -O2 -Wall -Wextra -o /usr/local/bin/run-as-sandbox /app/run-as-sandbox.c \
  && chown root:root /usr/local/bin/run-as-sandbox \

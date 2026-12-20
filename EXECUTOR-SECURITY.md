@@ -16,7 +16,7 @@
 - User code and parser processes receive constrained environments without `EXEC_TOKEN`.
 - CPU time, virtual memory, process count, open file descriptors, output size, and generated file size are bounded.
 - Parser subprocesses run in a separate process group and are killed on timeout.
-- Document directories are searchable but not listable by the sandbox UID. Each directory name is a random 48-bit identifier; uploaded files are readable by the sandbox parser but remain inaccessible through directory listing.
+- Document directories are searchable but not listable by the sandbox UID. Each directory name is a random 128-bit identifier; uploaded files are readable by the sandbox parser but remain inaccessible through directory listing.
 
 ## Remaining limitation
 
@@ -35,3 +35,7 @@ node --test tests/executor-security.test.mjs
 ```
 
 The Docker build also performs a smoke test that verifies the launcher drops to UID 10002 and that Python socket creation is denied by seccomp.
+
+## Output retention hardening
+
+Completed runs retain separate bounded output directories (up to eight runs, ten minutes each). Starting a new run does not delete the earlier run's files. The output directory is sealed to the runner UID after execution, and downloads require the original registered regular file, with no symlink/hardlink following and bounded size. This improves confidentiality and availability between jobs, but does not turn the shared container into a fully disposable filesystem sandbox. The Docker image must be rebuilt and the external host redeployed for these changes to take effect.
