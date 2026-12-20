@@ -12,6 +12,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { RunStore } = require("./run-store.js");
 
 const PORT = parseInt(process.env.PORT || "10000", 10);
 const TOKEN = process.env.EXEC_TOKEN || "";
@@ -50,14 +51,8 @@ const authed = (req) => {
 };
 
 let busy = false;
-let lastRun = null; // { id, dir, timer }
-
-function dropRun() {
-  if (!lastRun) return;
-  clearTimeout(lastRun.timer);
-  try { fs.rmSync(lastRun.dir, { recursive: true, force: true }); } catch {}
-  lastRun = null;
-}
+const runStore = new RunStore({ttl:KEEP_MS,maxRuns:8});
+process.on("exit",()=>runStore.close());
 
 // ---------- اسناد ورودی (فایل‌های کاربر): آپلود، استخراج متن، خواندن تکه‌ای، جستجو ----------
 const docs = new Map(); // id -> { id, dir, file, textFile, name, size, chars, pages, kind, note, timer }
@@ -93,7 +88,10 @@ function saveUpload(req, dest, max) {
     ws.on("finish", () => { if (!tooBig) done(resolve, size); });
     ws.on("error", (e) => { if (!tooBig) done(reject, e); });
     req.on("end", () => { if (tooBig) done(reject, new HttpError(413, `file too large (max ${max} bytes)`)); });
-    req.on("close", () => { if (tooBig) done(reject, new HttpError(413, `file too large (max ${max} bytes)`)); });
+    req.on("close", () => {
+      if (tooBig) done(reject,new HttpError(413,`file too large (max ${max} bytes)`));
+      else if(!req.complete){ws.destroy();done(reject,new HttpError(400,"upload interrupted"));}
+    });
     req.on("error", (e) => done(reject, e));
   });
 }
@@ -136,7 +134,7 @@ function runPy(script, args, timeoutMs) {
 async function addDoc(req, name) {
   // قدیمی‌ترین‌ها را کنار بگذار
   while (docs.size >= MAX_DOCS) dropDoc(docs.keys().next().value);
-  const id = crypto.randomBytes(6).toString("hex");
+  const id = crypto.randomBytes(16).toString("hex");
   const dir = path.join(DOCS_DIR, id);
   fs.mkdirSync(dir, { recursive: true, mode: 0o711 });
   fs.chmodSync(dir, 0o1733);
@@ -175,10 +173,9 @@ async function runCode(body) {
   const inputDoc = body.input ? docs.get(String(body.input)) : null;
   if (body.input && !inputDoc) throw new HttpError(404, "doc not found");
 
-  dropRun();
-  const id = crypto.randomBytes(6).toString("hex");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `run-${id}-`));
-  fs.chmodSync(dir, 0o777); // writable by the isolated, unprivileged execution UID only for this run
+  const work = runStore.create();
+  const {id,dir}=work;
+  try {
   fs.writeFileSync(path.join(dir, lang.file), code, { mode: 0o644 });
   let inputName = null;
   if (inputDoc) {
@@ -223,19 +220,12 @@ async function runCode(body) {
   clearTimeout(killer);
   try { process.kill(-child.pid, "SIGKILL"); } catch {} // هر فرایند باقی‌مانده
 
-  let files = [];
-  try {
-    files = fs.readdirSync(dir, { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name !== lang.file && e.name !== inputName && !e.name.startsWith("."))
-      .slice(0, 20)
-      .map((e) => ({ name: e.name, size: fs.statSync(path.join(dir, e.name)).size }));
-  } catch {}
-
-  lastRun = { id, dir, files: new Set(files.map((f) => f.name)), timer: setTimeout(dropRun, KEEP_MS) };
+  const files=runStore.complete(work,[lang.file,inputName]);
   return {
     ok: true, runId: id, exitCode, signal, timedOut, inputName,
     durationMs: Date.now() - started, stdout, stderr, truncated, files
   };
+  }catch(error){runStore.discard(dir);throw error;}
 }
 
 function readBody(req) {
@@ -393,13 +383,12 @@ const server = http.createServer(async (req, res) => {
     const m = url.pathname.match(/^\/files\/([a-f0-9]+)\/([^/]+)$/);
     if (req.method === "GET" && m) {
       const name = decodeURIComponent(m[2]);
-      if (!lastRun || lastRun.id !== m[1] || name !== path.basename(name) || !lastRun.files.has(name)) {
-        return send(res, 404, { ok: false, error: "not found" });
-      }
-      const full = path.join(lastRun.dir, name);
-      if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return send(res, 404, { ok: false, error: "not found" });
-      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": fs.statSync(full).size });
-      return fs.createReadStream(full).pipe(res);
+      const file=runStore.open(m[1],name);
+      if(!file)return send(res,404,{ok:false,error:"not found"});
+      res.writeHead(200,{"Content-Type":"application/octet-stream","Content-Length":file.size,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+      const stream=fs.createReadStream(null,{fd:file.fd,autoClose:true});
+      res.on("close",()=>stream.destroy());stream.on("error",()=>res.destroy());
+      return stream.pipe(res);
     }
 
     return send(res, 404, { ok: false, error: "not found" });
